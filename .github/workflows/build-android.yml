@@ -107,7 +107,14 @@ jobs:
           VERSION_CODE=$(node -p "require('./version.json').versionCode")
           SOURCE=android/app/build/outputs/apk/release/app-release.apk
           if [ ! -f "$SOURCE" ]; then
-            echo "No release APK; falling back to the debug build." >&2
+            if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+              # A debug-signed build must never be published: Android would then
+              # refuse every properly signed update after it.
+              echo "::error::No signed release APK was produced, but a signing key is configured."
+              ls -l android/app/build/outputs/apk/release/ || true
+              exit 1
+            fi
+            echo "No signing key, so this is a debug build." >&2
             SOURCE=android/app/build/outputs/apk/debug/app-debug.apk
           fi
           APK_NAME="BlindNav-${VERSION_NAME}.apk"
