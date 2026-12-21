@@ -1,0 +1,143 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Blind Nav Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Check configured secrets
+        run: |
+          if [ -z "${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}" ]; then
+            echo "::warning::VITE_GOOGLE_MAPS_API_KEY secret is not set. Add it in Settings -> Secrets and variables -> Actions so Google Maps works inside the APK."
+            echo "### Missing Secret Warning" >> "$GITHUB_STEP_SUMMARY"
+            echo "Please add \`VITE_GOOGLE_MAPS_API_KEY\` under **Settings → Secrets and variables → Actions** and re-run this workflow so live Google Maps loads in the APK." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Install web dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web app (with PWA support)
+        env:
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+        run: npm run build
+
+      - name: Install Capacitor Android tooling
+        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+
+      - name: Generate Android project
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+
+      - name: Configure Android permissions (GPS, Microphone, Vibration)
+        run: |
+          node -e '
+          const fs = require("fs");
+          const p = "android/app/src/main/AndroidManifest.xml";
+          let xml = fs.readFileSync(p, "utf8");
+          const additions = [
+            `<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />`,
+            `<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />`,
+            `<uses-permission android:name="android.permission.RECORD_AUDIO" />`,
+            `<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />`,
+            `<uses-permission android:name="android.permission.VIBRATE" />`,
+            `<uses-feature android:name="android.hardware.location.gps" android:required="false" />`,
+            `<uses-feature android:name="android.hardware.microphone" android:required="false" />`
+          ];
+          const toInsert = additions.filter(line => !xml.includes(line)).join("\n    ");
+          if (toInsert) {
+            xml = xml.replace("<application", toInsert + "\n\n    <application");
+            fs.writeFileSync(p, xml, "utf8");
+            console.log("Updated AndroidManifest.xml with GPS, audio, and haptic permissions.");
+          }
+          '
+
+      - name: Apply Blind Nav launcher icons
+        run: |
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+            mkdir -p "android/app/src/main/res/$dir"
+            if [ "$dir" = "mipmap-mdpi" ] || [ "$dir" = "mipmap-hdpi" ]; then
+              cp public/pwa-192x192.png "android/app/src/main/res/$dir/ic_launcher.png"
+              cp public/pwa-192x192.png "android/app/src/main/res/$dir/ic_launcher_round.png"
+              cp public/pwa-192x192.png "android/app/src/main/res/$dir/ic_launcher_foreground.png"
+            else
+              cp public/pwa-512x512.png "android/app/src/main/res/$dir/ic_launcher.png"
+              cp public/pwa-512x512.png "android/app/src/main/res/$dir/ic_launcher_round.png"
+              cp public/pwa-512x512.png "android/app/src/main/res/$dir/ic_launcher_foreground.png"
+            fi
+          done
+
+      - name: Bump Android version for clean upgrades
+        run: |
+          node -e '
+          const fs = require("fs");
+          const p = "android/app/build.gradle";
+          let g = fs.readFileSync(p, "utf8");
+          const runNum = process.env.GITHUB_RUN_NUMBER || "1";
+          g = g.replace(/versionCode\s+\d+/, `versionCode ${runNum}`);
+          g = g.replace(/versionName\s+"[^"]+"/, `versionName "1.2.${runNum}"`);
+          fs.writeFileSync(p, g, "utf8");
+          console.log(`Set Android version to 1.2.${runNum} (code ${runNum})`);
+          '
+
+      - name: Sync web bundle into Android project
+        run: npx cap sync android
+
+      - name: Build Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare downloadable APK
+        run: |
+          APK_NAME="BlindNav-v1.2.${GITHUB_RUN_NUMBER}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          echo "### Blind Nav Android APK Ready" >> "$GITHUB_STEP_SUMMARY"
+          echo "Download **BlindNav-Android-APK** from the **Artifacts** section below (\`$APK_NAME\`)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlindNav-Android-APK
+          path: ${{ env.APK_NAME }}
+          retention-days: 90
+
+      - name: Publish GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.APK_NAME }}
+          generate_release_notes: true

@@ -829,7 +829,8 @@ function BlindNavWorkspace({
       setMobileShowMap(false);
 
       try {
-        const res = await fetch('/api/guide', {
+        const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+        const res = await fetch(`${apiBase}/api/guide`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
