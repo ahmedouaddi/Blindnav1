@@ -1,0 +1,121 @@
+@import "tailwindcss";
+
+/* Semantic high-contrast themes: Obsidian Dark (default for low glare) & Daylight Light */
+:root {
+  --bg: #090C10;
+  --surface: #121720;
+  --surface-elevated: #1A212E;
+  --surface-hover: #222B3B;
+  --border: #333F52;
+  --border-strong: #53647E;
+  --fg: #FFFFFF;
+  --fg-muted: #CBD5E1;
+  --accent: #FFD43B;
+  --accent-fg: #090C10;
+  --accent-hover: #FFE066;
+  --info: #74C0FC;
+  --success: #69DB7C;
+  --danger: #FF8787;
+  --danger-bg: #3B1219;
+  --focus: #FFD43B;
+}
+
+.theme-light {
+  --bg: #FFFFFF;
+  --surface: #F4F6F9;
+  --surface-elevated: #FFFFFF;
+  --surface-hover: #E9EEF5;
+  --border: #B8C2D1;
+  --border-strong: #111827;
+  --fg: #0A0D12;
+  --fg-muted: #2D3748;
+  --accent: #0B49A8;
+  --accent-fg: #FFFFFF;
+  --accent-hover: #083882;
+  --info: #0B49A8;
+  --success: #136F34;
+  --danger: #B42318;
+  --danger-bg: #FEF3F2;
+  --focus: #0B49A8;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg);
+    color: var(--fg);
+    font-family: "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+
+  *:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only-focusable:not(:focus):not(:focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.panel-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.panel-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.panel-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 9999px;
+}
+
+/* Override InfoWindow internals to remain strictly high-contrast readable on Google Maps */
+.gm-style .gm-style-iw-c {
+  background-color: #FFFFFF !important;
+  color: #0A0D12 !important;
+}
+
+.gm-style .gm-style-iw-d {
+  overflow: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

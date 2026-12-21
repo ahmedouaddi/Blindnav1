@@ -1,0 +1,6 @@
+{
+  "name": "Blind Nav",
+  "description": "An accessible GPS walking navigation app powered by live Google Maps data with voice turn-by-turn guidance, compass and clock-face cues, haptic alerts, nearby place discovery, and grounded orientation assistance for blind and low-vision users.",
+  "requestFramePermissions": ["geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
