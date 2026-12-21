@@ -1,9 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, Download, RefreshCw, Share2, WifiOff } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { APP_VERSION } from '../version';
+import { isNativeApp, type AppVersionInfo, type UpdateManifestInfo } from '../services/nativeBridge';
+import {
+  APK_DOWNLOAD_PAGE,
+  checkForUpdate,
+  downloadAndInstall,
+  installedVersion,
+  updaterSupported,
+} from '../services/updater';
 
-export const APP_VERSION = '1.2.0';
+export { APP_VERSION };
 
 interface AppUpdateBannerProps {
   needRefresh: boolean;
@@ -59,7 +68,7 @@ export function OfflineIndicator() {
       className="shrink-0 bg-[#3B181A] border-b-2 border-[#FF8787] text-[#FF8787] px-4 py-2 text-xs font-bold flex items-center justify-center gap-2 z-40"
     >
       <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
-      <span>Offline mode — app interface is cached. Live GPS maps require internet.</span>
+      <span>Offline mode — the app still works, but the map and the update check need internet.</span>
     </div>
   );
 }
@@ -73,17 +82,7 @@ interface PWAUpdateAndInstallSectionProps {
   onApplyUpdate: () => void;
 }
 
-export function PWAUpdateAndInstallSection({
-  needRefresh,
-  offlineReady,
-  checkingUpdate,
-  updateStatusMessage,
-  onCheckForUpdates,
-  onApplyUpdate,
-}: PWAUpdateAndInstallSectionProps) {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
-
+export function PWAUpdateAndInstallSection(props: PWAUpdateAndInstallSectionProps) {
   return (
     <section
       aria-label="App installation and updates"
@@ -95,9 +94,147 @@ export function PWAUpdateAndInstallSection({
           v{APP_VERSION}
         </span>
       </div>
+      {updaterSupported() ? <NativeUpdateSection /> : <WebUpdateSection {...props} />}
+    </section>
+  );
+}
 
+/**
+ * The installed Android app updating itself, the way Basira does it: a manifest
+ * the app reads, a version comparison, a verified download, and Android's own
+ * installer at the end.
+ */
+function NativeUpdateSection() {
+  const [installed, setInstalled] = useState<AppVersionInfo | null>(null);
+  const [manifest, setManifest] = useState<UpdateManifestInfo | null>(null);
+  const [busy, setBusy] = useState<'idle' | 'checking' | 'downloading'>('idle');
+  const [percent, setPercent] = useState(0);
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void installedVersion().then((info) => {
+      if (!cancelled) setInstalled(info);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleCheck = async () => {
+    setBusy('checking');
+    setStatus('Checking for a newer version…');
+    const result = await checkForUpdate();
+    if (result.status === 'available') {
+      setManifest(result.manifest);
+      setInstalled(result.installed);
+      setStatus(
+        `Version ${result.manifest.versionName} is available. You have ${result.installed.versionName}.`
+      );
+    } else if (result.status === 'up-to-date') {
+      setManifest(null);
+      setInstalled(result.installed);
+      setStatus(`You are on the newest version, ${result.installed.versionName}.`);
+    } else if (result.status === 'failed') {
+      setStatus(`Could not check for updates. ${result.message}`);
+    } else {
+      setStatus('This copy cannot update itself.');
+    }
+    setBusy('idle');
+  };
+
+  const handleInstall = async () => {
+    if (!manifest) return;
+    setBusy('downloading');
+    setPercent(0);
+    setStatus(`Downloading version ${manifest.versionName}.`);
+    const result = await downloadAndInstall(manifest, (value) => {
+      setPercent(value);
+      setStatus(`Downloading version ${manifest.versionName}. ${value} percent.`);
+    });
+    if (result.ok) {
+      setStatus('Downloaded and verified. Android will ask you to confirm the install.');
+    } else {
+      setStatus(result.message);
+    }
+    setBusy('idle');
+  };
+
+  return (
+    <div className="space-y-3">
       <p className="text-sm text-[var(--fg-muted)]">
-        Install Blind Nav on your home screen and receive future updates directly inside the app — no app store download required.
+        Blind Nav updates itself. It reads a small file from its own release page, and only
+        downloads when there is something newer than what is on this phone.
+      </p>
+
+      <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--fg-muted)]">
+        Installed version:{' '}
+        <span className="font-mono-num font-bold text-[var(--fg)]">
+          {installed ? `${installed.versionName} (${installed.versionCode})` : '…'}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2.5">
+        {manifest ? (
+          <button
+            type="button"
+            onClick={() => void handleInstall()}
+            disabled={busy !== 'idle'}
+            className="w-full min-h-[52px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[var(--accent-hover)] disabled:opacity-60 active:scale-[0.98] transition-all"
+          >
+            <Download className="w-4 h-4" aria-hidden="true" />
+            {busy === 'downloading'
+              ? `Downloading… ${percent}%`
+              : `Download and install ${manifest.versionName}`}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void handleCheck()}
+            disabled={busy !== 'idle'}
+            className="w-full min-h-[52px] px-4 rounded-xl bg-[var(--surface-elevated)] border-2 border-[var(--border-strong)] text-[var(--fg)] font-bold text-sm flex items-center justify-center gap-2 hover:border-[var(--accent)] disabled:opacity-60 active:scale-[0.98] transition-all"
+          >
+            <RefreshCw
+              className={`w-4 h-4 text-[var(--accent)] ${busy === 'checking' ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            {busy === 'checking' ? 'Checking for updates…' : 'Check for Updates'}
+          </button>
+        )}
+      </div>
+
+      {status && (
+        <p className="text-xs font-medium text-[var(--accent)]" role="status" aria-live="polite">
+          {status}
+        </p>
+      )}
+
+      {manifest && manifest.changelog && (
+        <div className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)]">
+          <p className="text-xs font-bold text-[var(--fg)] mb-1">What is new</p>
+          <p className="text-xs text-[var(--fg-muted)] leading-relaxed">{manifest.changelog}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WebUpdateSection({
+  needRefresh,
+  offlineReady,
+  checkingUpdate,
+  updateStatusMessage,
+  onCheckForUpdates,
+  onApplyUpdate,
+}: PWAUpdateAndInstallSectionProps) {
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-[var(--fg-muted)]">
+        Install Blind Nav on your home screen and receive future updates directly inside the app — no
+        app store download required.
       </p>
 
       <div className="grid grid-cols-1 gap-2.5">
@@ -148,6 +285,18 @@ export function PWAUpdateAndInstallSection({
           </button>
         )}
 
+        {!isNativeApp() && (
+          <a
+            href={APK_DOWNLOAD_PAGE}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[48px] px-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--fg)] font-bold text-sm flex items-center justify-center gap-2 hover:border-[var(--accent)] transition-colors"
+          >
+            <Download className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+            Get the Android app
+          </a>
+        )}
+
         {isInstalled && (
           <div className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--success)] font-bold flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -178,6 +327,6 @@ export function PWAUpdateAndInstallSection({
           Ready for fast launches and offline interface access.
         </p>
       )}
-    </section>
+    </div>
   );
 }

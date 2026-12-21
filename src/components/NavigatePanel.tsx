@@ -38,6 +38,7 @@ import {
   relativeDirectionPhrase,
 } from '../utils/geo';
 import { DestinationSearch } from './DestinationSearch';
+import { openMapsNavigation } from '../services/mapsHandoff';
 import { CompassDial } from './CompassDial';
 
 interface NavigatePanelProps {
@@ -361,15 +362,16 @@ export function NavigatePanel({
             </button>
 
             {gps.position && (
-              <a
-                href={buildGoogleMapsDirectionsUrl(gps.position, activeRoute.destination.location)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[44px] px-3 rounded-xl text-sm font-bold text-[var(--info)] inline-flex items-center gap-1.5 hover:underline"
+              <button
+                type="button"
+                onClick={() =>
+                  void openMapsNavigation(activeRoute.destination.location, gps.position)
+                }
+                className="min-h-[44px] px-3.5 rounded-xl text-sm font-bold bg-[var(--accent)] text-[var(--accent-fg)] inline-flex items-center gap-1.5 hover:bg-[var(--accent-hover)] active:scale-[0.98] transition-all"
               >
-                Google Maps
+                Start in Google Maps
                 <ExternalLink className="w-4 h-4" aria-hidden="true" />
-              </a>
+              </button>
             )}
           </div>
 
@@ -381,7 +383,7 @@ export function NavigatePanel({
               aria-expanded={showAllSteps}
               className="w-full min-h-[48px] flex items-center justify-between text-base font-bold text-[var(--fg)]"
             >
-              <span>All walking steps ({activeRoute.steps.length})</span>
+              <span>Walking steps ({activeRoute.steps.length})</span>
               {showAllSteps ? (
                 <ChevronUp className="w-5 h-5" aria-hidden="true" />
               ) : (
@@ -468,6 +470,8 @@ export function NavigatePanel({
 
           <DestinationSearch
             origin={gps.position}
+            savedPlaces={savedPlaces}
+            units={units}
             onSelectDestination={onSelectDestination}
           />
 
@@ -574,7 +578,7 @@ export function NavigatePanel({
               </button>
             )}
             <p className="leading-relaxed">
-              Orientation aid powered by Google Maps. Always walk with your white cane, guide dog, and real-world awareness.
+              The compass and the distance come from the phone's own GPS. The turn-by-turn comes from Google Maps, when you tap Start in Google Maps. Always walk with your white cane, guide dog, and real-world awareness.
             </p>
           </div>
         </div>

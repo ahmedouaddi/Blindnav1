@@ -4,9 +4,14 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+import version from './version.json';
 
 export default defineConfig(() => {
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(version.versionName),
+      __APP_VERSION_CODE__: JSON.stringify(version.versionCode),
+    },
     plugins: [
       react(),
       tailwindcss(),

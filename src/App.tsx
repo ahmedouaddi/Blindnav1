@@ -53,6 +53,9 @@ import {
   searchNearbyCategory,
 } from './services/placesService';
 import { BlindNavMap } from './components/BlindNavMap';
+import { Wayfinder } from './components/Wayfinder';
+import { buildDirectRoute, openMapsNavigation, openMapsSearch } from './services/mapsHandoff';
+import { localOrientationAnswer } from './services/orientation';
 import { NavigatePanel } from './components/NavigatePanel';
 import { ExplorePanel } from './components/ExplorePanel';
 import { PlacesSettingsPanel } from './components/PlacesSettingsPanel';
@@ -99,6 +102,7 @@ function loadSavedPlaces(): SavedPlace[] {
 
 interface WorkspaceProps {
   apiKeyAvailable: boolean;
+  placesLib: google.maps.PlacesLibrary | null;
   pwaNeedRefresh: boolean;
   pwaOfflineReady: boolean;
   pwaCheckingUpdate: boolean;
@@ -110,6 +114,7 @@ interface WorkspaceProps {
 
 function BlindNavWorkspace({
   apiKeyAvailable,
+  placesLib,
   pwaNeedRefresh,
   pwaOfflineReady,
   pwaCheckingUpdate,
@@ -118,8 +123,6 @@ function BlindNavWorkspace({
   onApplyUpdate,
   onDismissUpdate,
 }: WorkspaceProps) {
-  const placesLib = useMapsLibrary('places');
-
   const [settings, setSettings] = useState<AccessibilitySettings>(() =>
     loadJson(SETTINGS_KEY, DEFAULT_SETTINGS)
   );
@@ -491,7 +494,9 @@ function BlindNavWorkspace({
       return;
     }
 
-    if (activeRoute.fullPath.length > 1) {
+    // A straight line to the destination is not a street route, so being "off"
+    // it means nothing. Only a real routed path can be strayed from.
+    if (activeRoute.steps.length > 1 && activeRoute.fullPath.length > 1) {
       const offDist = distanceToPolylineMeters(gps.position, activeRoute.fullPath);
       setOffRouteMeters(offDist);
       const now = Date.now();
@@ -563,13 +568,31 @@ function BlindNavWorkspace({
       setActiveDestination(place);
       setActiveTab('navigate');
       setMobileShowMap(false);
+
+      if (!placesLib) {
+        // No routing service in this build. The app keeps a straight line to the
+        // destination so the compass, the distance and the arrival cue still work,
+        // and it says plainly where the turn-by-turn comes from.
+        const origin = gps.position ?? FALLBACK_CENTER;
+        setActiveRoute(buildDirectRoute(origin, place));
+        setRouteError(null);
+        const distance = haversineMeters(origin, place.location);
+        const bearing = bearingDegrees(origin, place.location);
+        const direction = relativeDirectionPhrase(gps.headingDegrees, bearing);
+        announce(
+          `${place.name} set, ${formatSpokenDistance(distance, settings.units)} away, ${direction}. Open Google Maps when you are ready to walk.`,
+          { speak: true, sound: 'routeReady', haptic: [60, 40, 60] }
+        );
+        return;
+      }
+
       announce(`Calculating walking route to ${place.name}.`, {
         speak: true,
         sound: 'confirm',
         haptic: 50,
       });
     },
-    [announce]
+    [announce, gps.headingDegrees, gps.position, placesLib, settings.units]
   );
 
   const handleRouteComputed = useCallback(
@@ -716,7 +739,26 @@ function BlindNavWorkspace({
 
   const handleSelectExploreCategory = useCallback(
     async (categoryKey: ExploreCategoryKey) => {
-      if (!placesLib || !gps.position) return;
+      if (!gps.position) return;
+      const categoryLabel =
+        EXPLORE_CATEGORIES.find((c) => c.key === categoryKey)?.label ?? categoryKey;
+
+      if (!placesLib) {
+        // Keyless build: Google Maps does the search, the app hands it over.
+        playCue('tap');
+        setExploreCategory(categoryKey);
+        setExplorePlaces([]);
+        setExploreError(null);
+        setActiveTab('explore');
+        setMobileShowMap(false);
+        announce(`Opening ${categoryLabel} near you in Google Maps.`, {
+          speak: true,
+          sound: 'confirm',
+        });
+        await openMapsSearch(`${categoryLabel} near me`, gps.position);
+        return;
+      }
+
       playCue('tap');
       setExploreCategory(categoryKey);
       setExploreLoading(true);
@@ -830,6 +872,31 @@ function BlindNavWorkspace({
 
       try {
         const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+        if (!apiBase) {
+          // No orientation server in this build. Answer from the phone's own fix
+          // and the places he saved, and say what it cannot know.
+          const answer = localOrientationAnswer({
+            mode,
+            gps,
+            savedPlaces,
+            activeRoute,
+            units: settings.units,
+          });
+          setAssistMessages((prev) => [
+            ...prev,
+            {
+              id: `a-${Date.now()}`,
+              role: 'assistant',
+              text: answer,
+              places: [],
+              timestamp: new Date().toISOString(),
+            },
+          ]);
+          playCue('confirm');
+          speakText(answer, { rate: settings.speechRate });
+          setLiveAnnouncement(answer);
+          return;
+        }
         const res = await fetch(`${apiBase}/api/guide`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -884,7 +951,7 @@ function BlindNavWorkspace({
         setAssistLoading(false);
       }
     },
-    [activeRoute, currentStepIndex, gps.headingDegrees, gps.position, playCue, settings.speechRate]
+    [activeRoute, currentStepIndex, gps, playCue, savedPlaces, settings.speechRate, settings.units]
   );
 
   const handleWhereAmI = useCallback(() => {
@@ -949,8 +1016,13 @@ function BlindNavWorkspace({
       }
 
       const navMatch = /^(?:navigate to|take me to|walk to|go to|directions to)\s+(.+)$/i.exec(text);
-      if (navMatch && placesLib) {
+      if (navMatch) {
         const destQuery = navMatch[1].trim();
+        if (!placesLib) {
+          announce(`Opening ${destQuery} in Google Maps.`, { speak: true, sound: 'confirm' });
+          await openMapsSearch(destQuery, gps.position);
+          return;
+        }
         announce(`Searching for ${destQuery}.`, { speak: true });
         const found = await searchDestinationByQuery(placesLib, destQuery, gps.position);
         if (found) {
@@ -1278,14 +1350,20 @@ function BlindNavWorkspace({
               onRequestGps={() => requestImmediateGps(true)}
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-[var(--surface)] p-6 text-center">
-              <div className="max-w-sm space-y-2">
-                <h2 className="text-xl font-bold text-[var(--fg)]">Map unavailable</h2>
-                <p className="text-sm text-[var(--fg-muted)]">
-                  Enable Google Maps to load live GPS tracking, walking directions, and nearby place radar.
-                </p>
-              </div>
-            </div>
+            <Wayfinder
+              gps={gps}
+              destination={activeDestination}
+              route={activeRoute}
+              units={settings.units}
+              audioBeacon={settings.audioBeacon}
+              onToggleBeacon={handleToggleBeacon}
+              onOpenMaps={() => {
+                if (!activeDestination) return;
+                void openMapsNavigation(activeDestination.location, gps.position);
+              }}
+              onPingCompass={handlePingCompass}
+              onRequestGps={() => requestImmediateGps(true)}
+            />
           )}
         </section>
       </main>
@@ -1335,6 +1413,19 @@ function BlindNavWorkspace({
       </nav>
     </div>
   );
+}
+
+type WorkspaceShellProps = Omit<WorkspaceProps, 'placesLib'>;
+
+/** The Google Maps provider, used only when a key was compiled in. */
+function GoogleWorkspace(props: WorkspaceShellProps) {
+  const placesLib = useMapsLibrary('places');
+  return <BlindNavWorkspace {...props} placesLib={placesLib} />;
+}
+
+/** The keyless provider: no map, no places library, Google Maps by intent. */
+function KeylessWorkspace(props: WorkspaceShellProps) {
+  return <BlindNavWorkspace {...props} placesLib={null} />;
 }
 
 export default function App() {
@@ -1457,10 +1548,10 @@ export default function App() {
 
       {apiKey ? (
         <APIProvider apiKey={apiKey} language="en">
-          <BlindNavWorkspace apiKeyAvailable={true} {...workspaceProps} />
+          <GoogleWorkspace apiKeyAvailable={true} {...workspaceProps} />
         </APIProvider>
       ) : (
-        <BlindNavWorkspace apiKeyAvailable={false} {...workspaceProps} />
+        <KeylessWorkspace apiKeyAvailable={false} {...workspaceProps} />
       )}
     </div>
   );

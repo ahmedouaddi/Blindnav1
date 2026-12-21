@@ -1,0 +1,5 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "changelog": "First release. Saved places, a compass and distance to the place you chose, a spoken bearing, and one button that hands the walk to Google Maps for turn-by-turn. The app updates itself from inside the app."
+}
