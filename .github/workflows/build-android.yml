@@ -96,6 +96,13 @@ jobs:
 
       - name: Build the APK
         working-directory: android
+        env:
+          # Gradle reads the signing key from the environment, so these have to
+          # be here as well as in the step that prepared the project.
+          KEYSTORE_FILE: ${{ github.workspace }}/android/app/blindnav-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease assembleDebug --no-daemon --stacktrace
