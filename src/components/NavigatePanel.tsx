@@ -549,9 +549,14 @@ export function NavigatePanel({
           {/* Compact GPS Coordinates & Safety Footer */}
           <div className="pt-2 border-t border-[var(--border)] space-y-2.5 text-xs text-[var(--fg-muted)]">
             {gps.position && (
-              <p className="font-mono-num">
-                {gps.position.lat.toFixed(5)}, {gps.position.lng.toFixed(5)} ·{' '}
-                {gps.source === 'gps' ? 'Device GPS' : 'Default map area (San Francisco) — awaiting GPS'}
+              <p>
+                {gps.source === 'gps'
+                  ? `Device GPS${
+                      gps.accuracyMeters
+                        ? `, accurate to about ${Math.round(gps.accuracyMeters)} meters`
+                        : ''
+                    }`
+                  : 'Waiting for a GPS fix. The compass needs your real position.'}
               </p>
             )}
             {gps.error && (

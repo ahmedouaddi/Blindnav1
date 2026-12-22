@@ -53,9 +53,10 @@ import {
   searchNearbyCategory,
 } from './services/placesService';
 import { BlindNavMap } from './components/BlindNavMap';
-import { Wayfinder } from './components/Wayfinder';
-import { buildDirectRoute, openMapsNavigation, openMapsSearch } from './services/mapsHandoff';
+import { openMapsNavigation } from './services/mapsHandoff';
 import { localOrientationAnswer } from './services/orientation';
+import { describeInWords, describeLocation } from './services/reverseGeocode';
+import { getCurrentPosition, watchPosition, type PositionError } from './services/location';
 import { NavigatePanel } from './components/NavigatePanel';
 import { ExplorePanel } from './components/ExplorePanel';
 import { PlacesSettingsPanel } from './components/PlacesSettingsPanel';
@@ -285,16 +286,16 @@ function BlindNavWorkspace({
   // Immediate GPS fix helper (tries high accuracy, falls back to standard accuracy for desktop/indoor browsers)
   const requestImmediateGps = useCallback(
     (panNotice = false) => {
-      if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        setGps((prev) => ({
-          ...prev,
-          tracking: false,
-          error: 'Location services are not supported in this browser.',
-        }));
-        return;
-      }
-
-      const handleSuccess = (pos: GeolocationPosition) => {
+      const handleSuccess = (pos: {
+        coords: {
+          latitude: number;
+          longitude: number;
+          accuracy: number;
+          heading: number | null;
+          speed: number | null;
+        };
+        timestamp: number;
+      }) => {
         if (!gpsLockedOnceRef.current) {
           gpsLockedOnceRef.current = true;
           playCue('gpsLock');
@@ -318,18 +319,18 @@ function BlindNavWorkspace({
         }
       };
 
-      const handleError = (err: GeolocationPositionError, triedLowAccuracy: boolean) => {
-        if (!triedLowAccuracy && err.code !== err.PERMISSION_DENIED) {
-          navigator.geolocation.getCurrentPosition(
+      const handleError = (err: PositionError, triedLowAccuracy: boolean) => {
+        if (!triedLowAccuracy && err.code !== 1) {
+          getCurrentPosition(
+            { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 },
             handleSuccess,
-            (err2) => handleError(err2, true),
-            { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 }
+            (err2) => handleError(err2, true)
           );
           return;
         }
         const msg =
-          err.code === err.PERMISSION_DENIED
-            ? 'Location permission is blocked. Allow location access in your browser bar (and try opening the app directly in a new tab if blocked in preview).'
+          err.code === 1
+            ? 'Location permission is blocked. Blind Nav needs it to know where you are: open the phone settings, find Blind Nav, and allow location.'
             : 'Unable to lock onto your GPS signal right now. Try moving near a window or checking location settings.';
         setGps((prev) => ({
           ...prev,
@@ -341,10 +342,10 @@ function BlindNavWorkspace({
       };
 
       setGps((prev) => ({ ...prev, tracking: true, error: null }));
-      navigator.geolocation.getCurrentPosition(
+      getCurrentPosition(
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 8000 },
         handleSuccess,
-        (err) => handleError(err, false),
-        { enableHighAccuracy: true, maximumAge: 10000, timeout: 8000 }
+        (err) => handleError(err, false)
       );
     },
     [announce, playCue]
@@ -353,19 +354,18 @@ function BlindNavWorkspace({
   // Live GPS Tracking via watchPosition + immediate standard-accuracy fallback (paused during indoor simulation)
   useEffect(() => {
     if (!gps.tracking || simulating) return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGps((prev) => ({
-        ...prev,
-        tracking: false,
-        error: 'GPS is not supported in this browser. You can still search places and simulate walks.',
-      }));
-      return;
-    }
+    if (!gps.tracking || simulating) return;
 
-    let usedFallbackWatch = false;
-    let fallbackWatchId: number | null = null;
-
-    const onSuccess = (pos: GeolocationPosition) => {
+    const onSuccess = (pos: {
+      coords: {
+        latitude: number;
+        longitude: number;
+        accuracy: number;
+        heading: number | null;
+        speed: number | null;
+      };
+      timestamp: number;
+    }) => {
       if (!gpsLockedOnceRef.current) {
         gpsLockedOnceRef.current = true;
         playCue('gpsLock');
@@ -385,45 +385,23 @@ function BlindNavWorkspace({
       }));
     };
 
-    const onError = (err: GeolocationPositionError) => {
-      if (err.code !== err.PERMISSION_DENIED && !usedFallbackWatch) {
-        usedFallbackWatch = true;
-        fallbackWatchId = navigator.geolocation.watchPosition(
-          onSuccess,
-          (err2) => {
-            setGps((prev) => ({
-              ...prev,
-              error:
-                err2.code === err2.PERMISSION_DENIED
-                  ? 'Location permission is blocked. Allow location access in your browser bar to show your place.'
-                  : 'Waiting for a stronger GPS signal.',
-            }));
-          },
-          { enableHighAccuracy: false, maximumAge: 30000, timeout: 15000 }
-        );
-        return;
-      }
+    const onError = (err: PositionError) => {
       setGps((prev) => ({
         ...prev,
         error:
-          err.code === err.PERMISSION_DENIED
-            ? 'Location permission is blocked. Allow location access in your browser bar to show your place.'
+          err.code === 1
+            ? 'Location permission is blocked. Allow location access for Blind Nav in the phone settings.'
             : 'Waiting for a stronger GPS signal.',
       }));
     };
 
-    const watchId = navigator.geolocation.watchPosition(onSuccess, onError, {
-      enableHighAccuracy: true,
-      maximumAge: 3000,
-      timeout: 8000,
-    });
+    const stop = watchPosition(
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 8000 },
+      onSuccess,
+      onError
+    );
 
-    return () => {
-      navigator.geolocation.clearWatch(watchId);
-      if (fallbackWatchId !== null) {
-        navigator.geolocation.clearWatch(fallbackWatchId);
-      }
-    };
+    return stop;
   }, [gps.tracking, playCue, simulating]);
 
   // Device compass heading listener
@@ -431,18 +409,26 @@ function BlindNavWorkspace({
     if (simulating || typeof window === 'undefined') return;
     const handleOrientation = (event: DeviceOrientationEvent) => {
       const ev = event as DeviceOrientationEvent & { webkitCompassHeading?: number };
+      // Android reports a true compass heading only on the absolute event; the
+      // ordinary one is relative to wherever the phone started, which is useless
+      // for "which way is the destination".
+      const absolute = ev.absolute === true || event.type === 'deviceorientationabsolute';
       let heading: number | null = null;
       if (typeof ev.webkitCompassHeading === 'number' && Number.isFinite(ev.webkitCompassHeading)) {
         heading = ev.webkitCompassHeading;
-      } else if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha) && ev.absolute) {
+      } else if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha) && absolute) {
         heading = (360 - ev.alpha) % 360;
       }
       if (heading !== null) {
         setGps((prev) => ({ ...prev, headingDegrees: heading }));
       }
     };
+    window.addEventListener('deviceorientationabsolute', handleOrientation, true);
     window.addEventListener('deviceorientation', handleOrientation, true);
-    return () => window.removeEventListener('deviceorientation', handleOrientation, true);
+    return () => {
+      window.removeEventListener('deviceorientationabsolute', handleOrientation, true);
+      window.removeEventListener('deviceorientation', handleOrientation, true);
+    };
   }, [simulating]);
 
   // Simulated desktop walk along the real Google Maps polyline
@@ -569,30 +555,13 @@ function BlindNavWorkspace({
       setActiveTab('navigate');
       setMobileShowMap(false);
 
-      if (!placesLib) {
-        // No routing service in this build. The app keeps a straight line to the
-        // destination so the compass, the distance and the arrival cue still work,
-        // and it says plainly where the turn-by-turn comes from.
-        const origin = gps.position ?? FALLBACK_CENTER;
-        setActiveRoute(buildDirectRoute(origin, place));
-        setRouteError(null);
-        const distance = haversineMeters(origin, place.location);
-        const bearing = bearingDegrees(origin, place.location);
-        const direction = relativeDirectionPhrase(gps.headingDegrees, bearing);
-        announce(
-          `${place.name} set, ${formatSpokenDistance(distance, settings.units)} away, ${direction}. Open Google Maps when you are ready to walk.`,
-          { speak: true, sound: 'routeReady', haptic: [60, 40, 60] }
-        );
-        return;
-      }
-
       announce(`Calculating walking route to ${place.name}.`, {
         speak: true,
         sound: 'confirm',
         haptic: 50,
       });
     },
-    [announce, gps.headingDegrees, gps.position, placesLib, settings.units]
+    [announce]
   );
 
   const handleRouteComputed = useCallback(
@@ -739,25 +708,9 @@ function BlindNavWorkspace({
 
   const handleSelectExploreCategory = useCallback(
     async (categoryKey: ExploreCategoryKey) => {
-      if (!gps.position) return;
+      if (!placesLib || !gps.position) return;
       const categoryLabel =
         EXPLORE_CATEGORIES.find((c) => c.key === categoryKey)?.label ?? categoryKey;
-
-      if (!placesLib) {
-        // Keyless build: Google Maps does the search, the app hands it over.
-        playCue('tap');
-        setExploreCategory(categoryKey);
-        setExplorePlaces([]);
-        setExploreError(null);
-        setActiveTab('explore');
-        setMobileShowMap(false);
-        announce(`Opening ${categoryLabel} near you in Google Maps.`, {
-          speak: true,
-          sound: 'confirm',
-        });
-        await openMapsSearch(`${categoryLabel} near me`, gps.position);
-        return;
-      }
 
       playCue('tap');
       setExploreCategory(categoryKey);
@@ -823,21 +776,25 @@ function BlindNavWorkspace({
     });
   };
 
-  const handleAddCurrentGpsSaved = (label: string) => {
+  const handleAddCurrentGpsSaved = async (label: string) => {
     if (!gps.position) return;
+    // Name the spot in words. A saved place called "31.6295, -7.9811" is
+    // unusable to someone who cannot read a map, and he hears it every time.
+    const words = describeInWords(await describeLocation(gps.position));
     const item: SavedPlace = {
       id: `${Date.now()}`,
       label,
-      name: `${gps.position.lat.toFixed(4)}, ${gps.position.lng.toFixed(4)}`,
+      name: words ?? 'Saved from where you stood',
       location: gps.position,
       savedAt: new Date().toISOString(),
     };
     persistSaved([item, ...savedPlaces].slice(0, 20));
-    announce(`Saved your current location as ${label}.`, {
-      speak: true,
-      sound: 'confirm',
-      haptic: 60,
-    });
+    announce(
+      words
+        ? `Saved your current location as ${label}, at ${words}.`
+        : `Saved your current location as ${label}.`,
+      { speak: true, sound: 'confirm', haptic: 60 }
+    );
   };
 
   const handleNavigateSaved = async (saved: SavedPlace) => {
@@ -875,7 +832,7 @@ function BlindNavWorkspace({
         if (!apiBase) {
           // No orientation server in this build. Answer from the phone's own fix
           // and the places he saved, and say what it cannot know.
-          const answer = localOrientationAnswer({
+          const answer = await localOrientationAnswer({
             mode,
             gps,
             savedPlaces,
@@ -1017,12 +974,8 @@ function BlindNavWorkspace({
 
       const navMatch = /^(?:navigate to|take me to|walk to|go to|directions to)\s+(.+)$/i.exec(text);
       if (navMatch) {
+        if (!placesLib) return;
         const destQuery = navMatch[1].trim();
-        if (!placesLib) {
-          announce(`Opening ${destQuery} in Google Maps.`, { speak: true, sound: 'confirm' });
-          await openMapsSearch(destQuery, gps.position);
-          return;
-        }
         announce(`Searching for ${destQuery}.`, { speak: true });
         const found = await searchDestinationByQuery(placesLib, destQuery, gps.position);
         if (found) {
@@ -1336,35 +1289,18 @@ function BlindNavWorkspace({
             mobileShowMap ? 'block' : 'hidden lg:block'
           }`}
         >
-          {apiKeyAvailable ? (
-            <BlindNavMap
-              gps={gps}
-              activeDestination={activeDestination}
-              activeRoute={activeRoute}
-              currentStepIndex={currentStepIndex}
-              explorePlaces={explorePlaces}
-              units={settings.units}
-              recalcCounter={recalcCounter}
-              onRouteComputed={handleRouteComputed}
-              onSelectExplorePlace={handleSelectDestination}
-              onRequestGps={() => requestImmediateGps(true)}
-            />
-          ) : (
-            <Wayfinder
-              gps={gps}
-              destination={activeDestination}
-              route={activeRoute}
-              units={settings.units}
-              audioBeacon={settings.audioBeacon}
-              onToggleBeacon={handleToggleBeacon}
-              onOpenMaps={() => {
-                if (!activeDestination) return;
-                void openMapsNavigation(activeDestination.location, gps.position);
-              }}
-              onPingCompass={handlePingCompass}
-              onRequestGps={() => requestImmediateGps(true)}
-            />
-          )}
+          <BlindNavMap
+            gps={gps}
+            activeDestination={activeDestination}
+            activeRoute={activeRoute}
+            currentStepIndex={currentStepIndex}
+            explorePlaces={explorePlaces}
+            units={settings.units}
+            recalcCounter={recalcCounter}
+            onRouteComputed={handleRouteComputed}
+            onSelectExplorePlace={handleSelectDestination}
+            onRequestGps={() => requestImmediateGps(true)}
+          />
         </section>
       </main>
 
@@ -1417,15 +1353,10 @@ function BlindNavWorkspace({
 
 type WorkspaceShellProps = Omit<WorkspaceProps, 'placesLib'>;
 
-/** The Google Maps provider, used only when a key was compiled in. */
+/** The one build: Google Maps with the key compiled in. */
 function GoogleWorkspace(props: WorkspaceShellProps) {
   const placesLib = useMapsLibrary('places');
   return <BlindNavWorkspace {...props} placesLib={placesLib} />;
-}
-
-/** The keyless provider: no map, no places library, Google Maps by intent. */
-function KeylessWorkspace(props: WorkspaceShellProps) {
-  return <BlindNavWorkspace {...props} placesLib={null} />;
 }
 
 export default function App() {
@@ -1546,13 +1477,9 @@ export default function App() {
         </div>
       )}
 
-      {apiKey ? (
-        <APIProvider apiKey={apiKey} language="en">
-          <GoogleWorkspace apiKeyAvailable={true} {...workspaceProps} />
-        </APIProvider>
-      ) : (
-        <KeylessWorkspace apiKeyAvailable={false} {...workspaceProps} />
-      )}
+      <APIProvider apiKey={apiKey} language="en">
+        <GoogleWorkspace apiKeyAvailable={true} {...workspaceProps} />
+      </APIProvider>
     </div>
   );
 }

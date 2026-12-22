@@ -61,27 +61,26 @@ cd android && ./gradlew assembleRelease
 GitHub Actions does all of this on every push to `main`, and publishes a release when a tag
 like `v1.0.0` is pushed. The workflow is `.github/workflows/build-android.yml`.
 
-### The map key, and the two builds
+### The map key
 
-The published build has **no** Google Maps key. Nothing in this repository contains one, and
-the app is built so that it works without one: it hands the map to Google Maps by intent.
+The app uses Google Maps Platform for everything: the map, the place search, the
+walking directions and the reverse geocoding that turns a position into a street
+name. The key is read from the `GOOGLE_MAPS_DEMO_KEY` repository secret at build
+time and compiled into the APK. It is never written into the source, and the
+workflow refuses to build without it, because an APK without the key has no map,
+no search and no directions.
 
-A build **with** a key is possible for testing. It lights up the in-app Google map, the place
-search and the walking directions, which the keyless build cannot do. To make one, set
-`VITE_GOOGLE_MAPS_API_KEY` at build time (the workflow takes it from the
-`GOOGLE_MAPS_DEMO_KEY` secret, and only for a manual test run). Two things to know about
-that build:
+Two things follow from that, and both are worth knowing:
 
-- a key compiled into an APK can be taken out of it, so a test build is for your own phone,
-  not for publishing, and the workflow deliberately does **not** upload one as a build
-  artifact: in a public repository an artifact can be downloaded by anyone who can read the
-  repository, so a key-bearing build is handed over directly instead;
-- a demo key is limited to about a hundred requests a day per API, shared with anything else
-  that uses the same key, and it runs out.
+- the key can be extracted from any APK built here, because it has to be inside
+  the app for the app to work. It is a demo key with no billing behind it, so
+  what leaks is his daily quota, not money;
+- because of that, **no build is uploaded as a workflow artifact**. In a public
+  repository an artifact can be downloaded by anyone who can read the repository.
+  The only way a build leaves this repository is a release.
 
-The provider seam is `src/services/mapsHandoff.ts`. `hasGoogleMapsKey()` decides which build
-this is, and every place that used to talk to a map provider goes through that file. Nothing
-else in the app knows the difference.
+The provider seam is `src/services/mapsHandoff.ts`, and it holds one thing: the
+button that opens Google Maps' own turn-by-turn. Everything else runs in the app.
 
 ### Signing
 

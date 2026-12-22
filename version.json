@@ -1,5 +1,5 @@
 {
-  "versionCode": 1,
-  "versionName": "1.0.0",
-  "changelog": "First release. Saved places, a compass and distance to the place you chose, a spoken bearing, and one button that hands the walk to Google Maps for turn-by-turn. The app updates itself from inside the app."
+  "versionCode": 2,
+  "versionName": "1.0.1",
+  "changelog": "Location works now: the app asks Android for the location permission instead of relying on the browser inside it, which had no permission and could never get a fix. It names where you are in words, street and area and a nearby place, never a pair of numbers. The compass reads the phone's true heading. If the app ever fails to start it says so on the screen and out loud instead of leaving a dark screen."
 }

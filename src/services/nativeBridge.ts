@@ -56,6 +56,45 @@ export interface MapsLauncherPlugin {
 
 export const MapsLauncher = registerPlugin<MapsLauncherPlugin>('MapsLauncher');
 
+
+export interface GeolocationCoordinates {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  altitude: number | null;
+  altitudeAccuracy: number | null;
+  heading: number | null;
+  speed: number | null;
+}
+
+export interface GeolocationPosition {
+  coords: GeolocationCoordinates;
+  timestamp: number;
+}
+
+export interface GeolocationPermissionState {
+  location: 'granted' | 'denied' | 'prompt' | 'prompt-with-rationale';
+}
+
+export interface NativeGeolocationPlugin {
+  /** Asks Android for the location permission. Without this the WebView can
+   *  never get a fix, no matter what the manifest declares. */
+  requestPermissions(): Promise<GeolocationPermissionState>;
+  checkPermissions(): Promise<GeolocationPermissionState>;
+  getCurrentPosition(options?: {
+    enableHighAccuracy?: boolean;
+    timeout?: number;
+    maximumAge?: number;
+  }): Promise<GeolocationPosition>;
+  watchPosition(
+    options: { enableHighAccuracy?: boolean; timeout?: number; maximumAge?: number },
+    callback: (position: GeolocationPosition | null, error?: { message: string; code?: number }) => void
+  ): Promise<string>;
+  clearWatch(options: { id: string }): Promise<void>;
+}
+
+export const NativeGeolocation = registerPlugin<NativeGeolocationPlugin>('Geolocation');
+
 /** True inside the Android app, false in a browser tab or the home-screen web app. */
 export function isNativeApp(): boolean {
   try {

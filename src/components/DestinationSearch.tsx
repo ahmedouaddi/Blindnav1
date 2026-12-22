@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
-import { ExternalLink, Link2, Loader2, MapPin, Search, X } from 'lucide-react';
+import { Loader2, MapPin, Search, X } from 'lucide-react';
 import type { DestinationPlace, DistanceUnit, LatLngPoint, SavedPlace } from '../types';
 import { checkAndNotifyQuotaError } from '../services/placesService';
-import { formatPrimaryType, haversineMeters, formatSpokenDistance } from '../utils/geo';
-import { hasGoogleMapsKey, openMapsSearch, parseMapsLink } from '../services/mapsHandoff';
+import { formatPrimaryType } from '../utils/geo';
 
 interface DestinationSearchProps {
   origin: LatLngPoint | null;
@@ -14,20 +13,9 @@ interface DestinationSearchProps {
   onSelectDestination: (place: DestinationPlace) => void;
 }
 
-/**
- * One search box, two providers.
- *
- * With a key compiled in, it is Google's autocomplete and the app knows the
- * destination itself. Without one, the app cannot look places up, so the query
- * goes to Google Maps and what comes back into the app is a saved place or a
- * Maps link the user pastes. The screen is the same either way.
- */
+/** Where do you want to go: Google's autocomplete, inside the app. */
 export function DestinationSearch(props: DestinationSearchProps) {
-  return hasGoogleMapsKey() ? (
-    <GoogleDestinationSearch {...props} />
-  ) : (
-    <KeylessDestinationSearch {...props} />
-  );
+  return <GoogleDestinationSearch {...props} />;
 }
 
 interface PredictionRow {
@@ -265,174 +253,3 @@ function GoogleDestinationSearch({
   );
 }
 
-function KeylessDestinationSearch({
-  origin,
-  placeholder = 'Search for a place',
-  savedPlaces = [],
-  units = 'metric',
-  onSelectDestination,
-}: DestinationSearchProps) {
-  const [query, setQuery] = useState('');
-  const [showLinkBox, setShowLinkBox] = useState(false);
-  const [linkValue, setLinkValue] = useState('');
-  const [linkError, setLinkError] = useState<string | null>(null);
-
-  const trimmed = query.trim().toLowerCase();
-  const matches = trimmed
-    ? savedPlaces.filter(
-        (place) =>
-          place.label.toLowerCase().includes(trimmed) || place.name.toLowerCase().includes(trimmed)
-      )
-    : [];
-
-  const handleSearchInMaps = () => {
-    if (!query.trim()) return;
-    void openMapsSearch(query.trim(), origin);
-  };
-
-  const handleLinkSubmit = () => {
-    const parsed = parseMapsLink(linkValue);
-    if (!parsed) {
-      setLinkError('That does not look like a Google Maps link with a location in it.');
-      return;
-    }
-    setLinkError(null);
-    const label = `Pinned ${parsed.lat.toFixed(4)}, ${parsed.lng.toFixed(4)}`;
-    onSelectDestination({
-      placeId: `maps:${parsed.lat.toFixed(6)},${parsed.lng.toFixed(6)}`,
-      name: label,
-      location: parsed,
-    });
-    setLinkValue('');
-    setShowLinkBox(false);
-    setQuery('');
-  };
-
-  return (
-    <div className="space-y-2">
-      <label htmlFor="blind-nav-dest-input" className="block text-sm font-bold text-[var(--fg)] mb-2">
-        Where do you want to go?
-      </label>
-      <div className="relative">
-        <Search
-          className="w-5 h-5 text-[var(--fg-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-          aria-hidden="true"
-        />
-        <input
-          id="blind-nav-dest-input"
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              handleSearchInMaps();
-            }
-          }}
-          placeholder={placeholder}
-          autoComplete="off"
-          className="w-full min-h-[52px] pl-11 pr-11 text-base bg-[var(--surface-elevated)] text-[var(--fg)] border-2 border-[var(--border)] rounded-xl placeholder:text-[var(--fg-muted)]/70 focus:border-[var(--accent)] focus:outline-none transition-colors"
-        />
-        {query && (
-          <button
-            type="button"
-            onClick={() => setQuery('')}
-            aria-label="Clear destination search"
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--fg-muted)] hover:text-[var(--fg)]"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        )}
-      </div>
-
-      {matches.length > 0 && (
-        <ul role="list" aria-label="Matching saved places" className="space-y-1.5">
-          {matches.map((place) => {
-            const distance = origin ? haversineMeters(origin, place.location) : null;
-            return (
-              <li key={place.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectDestination({
-                      placeId: place.placeId || place.id,
-                      name: place.label,
-                      address: place.name,
-                      location: place.location,
-                    });
-                    setQuery('');
-                  }}
-                  className="w-full min-h-[56px] text-left px-4 py-3 flex items-center gap-3 rounded-xl bg-[var(--surface-elevated)] border-2 border-[var(--border)] hover:border-[var(--accent)] transition-colors"
-                >
-                  <MapPin className="w-5 h-5 text-[var(--accent)] shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-base font-bold text-[var(--fg)]">{place.label}</span>
-                    <span className="block text-sm text-[var(--fg-muted)] truncate">{place.name}</span>
-                  </span>
-                  {distance !== null && (
-                    <span className="text-xs font-bold text-[var(--fg-muted)] font-mono-num shrink-0">
-                      {formatSpokenDistance(distance, units)}
-                    </span>
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      <button
-        type="button"
-        onClick={handleSearchInMaps}
-        disabled={!query.trim()}
-        className="w-full min-h-[52px] px-4 rounded-xl bg-[var(--surface-elevated)] border-2 border-[var(--accent)] text-[var(--fg)] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[var(--surface-hover)] disabled:opacity-50 active:scale-[0.98] transition-all"
-      >
-        <ExternalLink className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
-        {query.trim() ? `Search “${query.trim()}” in Google Maps` : 'Search in Google Maps'}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => setShowLinkBox((v) => !v)}
-        aria-expanded={showLinkBox}
-        className="w-full min-h-[44px] px-3 rounded-xl text-xs font-bold text-[var(--fg-muted)] inline-flex items-center justify-center gap-1.5 hover:text-[var(--fg)]"
-      >
-        <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-        Bring a place back from a Google Maps link
-      </button>
-
-      {showLinkBox && (
-        <div className="space-y-2 p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-          <label htmlFor="blind-nav-link-input" className="block text-xs font-bold text-[var(--fg)]">
-            Paste a Google Maps link or “lat, lng”
-          </label>
-          <input
-            id="blind-nav-link-input"
-            type="text"
-            value={linkValue}
-            onChange={(e) => setLinkValue(e.target.value)}
-            placeholder="https://maps.app.goo.gl/…"
-            className="w-full min-h-[48px] px-3 text-sm bg-[var(--surface-elevated)] text-[var(--fg)] border-2 border-[var(--border)] rounded-lg focus:border-[var(--accent)] focus:outline-none"
-          />
-          {linkError && (
-            <p className="text-xs text-[var(--danger)]" role="alert">
-              {linkError}
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={handleLinkSubmit}
-            disabled={!linkValue.trim()}
-            className="w-full min-h-[44px] rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] font-bold text-sm disabled:opacity-50"
-          >
-            Use this place
-          </button>
-          <p className="text-[11px] text-[var(--fg-muted)] leading-relaxed">
-            In Google Maps: share a place, copy the link, and paste it here. Short links with no
-            coordinates in them will not work; open the place first, then share.
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}

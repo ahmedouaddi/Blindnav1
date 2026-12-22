@@ -1,8 +1,10 @@
 name: Build Android APK
 
-# Two things this workflow can do:
-#  - on a push to main: build the web app and the APK, and keep the APK as an
-#    artifact, so a broken build is caught before a release;
+# What this workflow does:
+#  - on a push to main: build the web app and the APK, so a broken build is
+#    caught before a release. Nothing is uploaded: every build carries the Maps
+#    key, and in a public repository an artifact can be downloaded by anyone who
+#    can read the repository;
 #  - on a version tag (v1.2.3): do the same, then publish a signed release with
 #    the APK and the update manifest the in-app updater reads.
 #
@@ -16,11 +18,6 @@ on:
     branches: [main, master]
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      demo_key:
-        description: "Test build with the demo Maps key. Never published, and its APK is never uploaded as an artifact."
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -64,12 +61,19 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      - name: Refuse to build without the Maps key
+        run: |
+          if [ -z "${{ secrets.GOOGLE_MAPS_DEMO_KEY }}" ]; then
+            echo "::error::GOOGLE_MAPS_DEMO_KEY is not set. Without it the app has no map, no search and no directions, so it is not built at all."
+            exit 1
+          fi
+
       - name: Build the web app
         env:
-          # Only a test build carries a key. The published release is built with
-          # no key at all, and the app then hands the map to Google Maps instead
-          # of drawing one itself.
-          VITE_GOOGLE_MAPS_API_KEY: ${{ github.event.inputs.demo_key == 'true' && secrets.GOOGLE_MAPS_DEMO_KEY || '' }}
+          # The key is part of every build, the way Basira carries its key from
+          # local.properties. It comes from the repository secret and is never
+          # written into the source.
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_DEMO_KEY }}
         run: npm run build
 
       - name: Create the Android project
@@ -124,18 +128,15 @@ jobs:
             echo "No signing key, so this is a debug build." >&2
             SOURCE=android/app/build/outputs/apk/debug/app-debug.apk
           fi
-          # A published APK must not contain a Maps key. This is the last line of
-          # defence: if a key ever leaks into a tagged build, the build fails
-          # here instead of publishing it.
-          if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
-            rm -rf /tmp/apkcheck && mkdir -p /tmp/apkcheck
-            unzip -q -o "$SOURCE" 'assets/public/assets/*.js' -d /tmp/apkcheck || true
-            if grep -rq 'AIza' /tmp/apkcheck; then
-              echo "::error::This release APK contains a Google Maps API key. Refusing to publish it."
-              exit 1
-            fi
-            echo "Checked: the release APK contains no Maps key."
+          # A published APK must contain the key, or it ships as a dead app with
+          # no map, no search and no directions. Refuse to publish that.
+          rm -rf /tmp/apkcheck && mkdir -p /tmp/apkcheck
+          unzip -q -o "$SOURCE" 'assets/public/assets/*.js' -d /tmp/apkcheck || true
+          if ! grep -rq 'AIza' /tmp/apkcheck; then
+            echo "::error::This APK has no Google Maps key in it. It would ship dead, so it is not published."
+            exit 1
           fi
+          echo "Checked: the APK carries the Maps key.
 
           APK_NAME="BlindNav-${VERSION_NAME}.apk"
           cp "$SOURCE" "$APK_NAME"
@@ -180,24 +181,8 @@ jobs:
           SHA: ${{ steps.apk.outputs.SHA }}
           SIZE: ${{ steps.apk.outputs.SIZE }}
 
-      - name: Keep the APK
-        # A test build has the demo key compiled into the APK. In a public
-        # repository an artifact is downloadable by anyone who can read the
-        # repository, so a key-bearing build is never uploaded here: it is handed
-        # over directly instead. Only keyless builds become artifacts.
-        if: ${{ github.event.inputs.demo_key != 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: BlindNav-${{ steps.apk.outputs.VERSION_NAME }}
-          path: |
-            ${{ steps.apk.outputs.APK_NAME }}
-            update.json
-          retention-days: 90
-
       - name: Publish the release
-        # A tag push never carries the demo-key input, but this refuses anyway:
-        # nothing with a key in it is ever published.
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && github.event.inputs.demo_key != 'true' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         uses: softprops/action-gh-release@v2
         with:
           files: |

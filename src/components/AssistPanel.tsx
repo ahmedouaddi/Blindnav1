@@ -60,7 +60,7 @@ export function AssistPanel({
       window.setTimeout(() => setCopied(false), 2400);
     } catch {
       onSpeakText(
-        `Your coordinates are latitude ${gps.position.lat.toFixed(4)}, longitude ${gps.position.lng.toFixed(4)}.`
+        'I could not copy the link. Open Google Maps from the compass screen and it will show where you are.'
       );
     }
   };
@@ -72,7 +72,7 @@ export function AssistPanel({
           <div>
             <h1 className="text-2xl font-bold text-[var(--fg)]">Orientation Assistant</h1>
             <p className="mt-1 text-sm text-[var(--fg-muted)]">
-              Live spoken answers grounded in Google Maps around your exact GPS location.
+              Live spoken answers about where you are: the street, the area, and how far your places are.
             </p>
           </div>
         </div>

@@ -6,23 +6,26 @@ import {
   haversineMeters,
   relativeDirectionPhrase,
 } from '../utils/geo';
+import { describeInWords, describeLocation } from './reverseGeocode';
 
 /**
- * What the app can say about where you are without asking anyone.
+ * What the app can say about where you are, in words.
  *
- * The orientation assistant used to be a call to a language model behind a
- * server that needed a key. With no key there is no server, so this answers from
- * the two things the phone already has: its own GPS fix, and the places the user
- * saved. It says plainly what it does not know, and points at Google Maps for
- * the street names and the surroundings.
+ * It never speaks a latitude or a longitude: two numbers are not an answer to
+ * "where am I" for someone who cannot see the screen. It says the street, the
+ * area and the nearest named place, then how far the places he saved are and
+ * which way to face for them.
+ *
+ * When no geocoder can be reached it says that plainly and still gives him what
+ * the phone does know: how far away his places are and in which direction.
  */
-export function localOrientationAnswer(input: {
+export async function localOrientationAnswer(input: {
   mode: 'assist' | 'where_am_i';
   gps: GpsState;
   savedPlaces: SavedPlace[];
   activeRoute: ActiveRoute | null;
   units: DistanceUnit;
-}): string {
+}): Promise<string> {
   const { gps, savedPlaces, activeRoute, units } = input;
 
   if (!gps.position || gps.source === 'fallback') {
@@ -30,30 +33,37 @@ export function localOrientationAnswer(input: {
   }
 
   const parts: string[] = [];
-  const accuracy =
-    gps.accuracyMeters && gps.accuracyMeters > 0
-      ? `, accurate to about ${formatSpokenDistance(gps.accuracyMeters, units)}`
-      : '';
-  parts.push(
-    `You are at latitude ${gps.position.lat.toFixed(5)}, longitude ${gps.position.lng.toFixed(5)}${accuracy}.`
-  );
+  const words = await describeLocation(gps.position);
+  const described = describeInWords(words);
+
+  if (described) {
+    parts.push(`You are at ${described}.`);
+  } else {
+    parts.push('I cannot name the street right now: the place lookup did not answer.');
+  }
 
   if (gps.headingDegrees !== null) {
     parts.push(`You are facing ${cardinalDirection(gps.headingDegrees)}.`);
   }
 
+  if (gps.accuracyMeters && gps.accuracyMeters > 30) {
+    parts.push(
+      `Your position is only accurate to about ${formatSpokenDistance(gps.accuracyMeters, units)}, so treat it as a rough idea.`
+    );
+  }
+
   const nearby = savedPlaces
     .map((place) => ({ place, distance: haversineMeters(gps.position!, place.location) }))
     .sort((a, b) => a.distance - b.distance)
-    .slice(0, 3);
+    .slice(0, 2);
 
   if (nearby.length > 0) {
-    const described = nearby.map(({ place, distance }) => {
+    const describedPlaces = nearby.map(({ place, distance }) => {
       const bearing = bearingDegrees(gps.position!, place.location);
       const direction = relativeDirectionPhrase(gps.headingDegrees, bearing);
-      return `${place.label} is ${formatSpokenDistance(distance, units)} away, ${direction}`;
+      return `${place.label}, ${formatSpokenDistance(distance, units)} away, ${direction}`;
     });
-    parts.push(`From your saved places: ${described.join('; ')}.`);
+    parts.push(`Your saved places: ${describedPlaces.join('; ')}.`);
   }
 
   if (activeRoute) {
@@ -63,9 +73,11 @@ export function localOrientationAnswer(input: {
     );
   }
 
-  parts.push(
-    'I cannot see the street names or what is around you without a map service. Open Google Maps from this screen and it will show you, and read it out with your screen reader.'
-  );
+  if (!described) {
+    parts.push(
+      'Open Google Maps from this screen and it will show the street you are on and what is around you.'
+    );
+  }
 
   return parts.join(' ');
 }
