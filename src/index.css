@@ -119,3 +119,131 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   App, not web page.
+
+   Nothing selects or highlights when you tap, the page does not bounce or zoom,
+   the bottom bar sits above the system navigation bar, and screens slide in
+   rather than appearing like a page load.
+   --------------------------------------------------------------------------- */
+
+html,
+body,
+#root {
+  height: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+/* Text someone may want to copy stays selectable. */
+input,
+textarea,
+[data-selectable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* Safe areas: the status bar at the top, the navigation bar at the bottom. */
+.app-shell {
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.tab-bar {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-shadow: 0 -1px 0 var(--border), 0 -8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.tab-button {
+  position: relative;
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 2px 8px;
+  color: var(--fg-muted);
+  background: transparent;
+  border: 0;
+  font-weight: 700;
+  transition: color 140ms ease, transform 140ms ease;
+}
+
+.tab-button:active {
+  transform: scale(0.96);
+}
+
+.tab-button-active {
+  color: var(--accent);
+}
+
+.tab-label {
+  font-size: 11px;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+}
+
+.tab-underline {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 26px;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--accent);
+  transition: opacity 140ms ease;
+}
+
+/* A screen change, not a page load. */
+.screen-enter {
+  animation: screen-in 180ms ease-out;
+}
+
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-enter {
+    animation: none;
+  }
+  .tab-button {
+    transition: none;
+  }
+}
+
+/* Room for the bar under scrolling content. */
+.screen-content {
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .screen-content {
+    padding-bottom: 0;
+  }
+}

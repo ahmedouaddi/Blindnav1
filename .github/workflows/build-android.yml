@@ -136,7 +136,7 @@ jobs:
             echo "::error::This APK has no Google Maps key in it. It would ship dead, so it is not published."
             exit 1
           fi
-          echo "Checked: the APK carries the Maps key.
+          echo "Checked: the APK carries the Maps key."
 
           APK_NAME="BlindNav-${VERSION_NAME}.apk"
           cp "$SOURCE" "$APK_NAME"

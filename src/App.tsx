@@ -62,6 +62,7 @@ import { ExplorePanel } from './components/ExplorePanel';
 import { PlacesSettingsPanel } from './components/PlacesSettingsPanel';
 import { AssistPanel } from './components/AssistPanel';
 import { AppUpdateBanner, OfflineIndicator } from './components/PWAControls';
+import { TabBar } from './components/TabBar';
 
 const SAVED_PLACES_KEY = 'blind_nav_saved_places_v1';
 const SETTINGS_KEY = 'blind_nav_settings_v1';
@@ -1178,14 +1179,17 @@ function BlindNavWorkspace({
       )}
 
       {/* Main Split-Screen Workspace */}
-      <main className="flex-1 min-h-0 flex flex-col lg:flex-row pb-[68px] lg:pb-0">
+      <main className="flex-1 min-h-0 flex flex-col lg:flex-row screen-content">
         <aside
           id="main-panel"
           className={`w-full lg:w-[460px] xl:w-[500px] shrink-0 bg-[var(--bg)] lg:border-r-2 border-[var(--border)] flex flex-col min-h-0 ${
             mobileShowMap ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          <div className="flex-1 min-h-0 overflow-y-auto panel-scroll p-4 lg:p-6">
+          <div
+            key={activeTab}
+            className="flex-1 min-h-0 overflow-y-auto panel-scroll p-4 lg:p-6 screen-enter"
+          >
             {activeTab === 'navigate' && (
               <NavigatePanel
                 gps={gps}
@@ -1304,49 +1308,15 @@ function BlindNavWorkspace({
         </section>
       </main>
 
-      {/* Mobile Fixed Thumb-Zone Bottom Tab Bar */}
-      <nav
-        aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[68px] bg-[var(--surface)] border-t-2 border-[var(--border)] grid grid-cols-5 items-center"
-      >
-        {([
-          { id: 'navigate', label: 'Navigate', Icon: Navigation },
-          { id: 'explore', label: 'Explore', Icon: Compass },
-          { id: 'places', label: 'Places', Icon: Bookmark },
-          { id: 'assist', label: 'Assist', Icon: MessageSquare },
-        ] as const).map(({ id, label, Icon }) => {
-          const active = !mobileShowMap && activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => switchTab(id, false)}
-              aria-current={active ? 'page' : undefined}
-              className={`h-full flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors ${
-                active ? 'text-[var(--accent)]' : 'text-[var(--fg-muted)]'
-              }`}
-            >
-              <Icon className="w-5 h-5" aria-hidden="true" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={() => {
-            playCue('tap');
-            setMobileShowMap((v) => !v);
-          }}
-          aria-pressed={mobileShowMap}
-          className={`h-full flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors ${
-            mobileShowMap ? 'text-[var(--accent)]' : 'text-[var(--fg-muted)]'
-          }`}
-        >
-          <MapIcon className="w-5 h-5" aria-hidden="true" />
-          <span>Map</span>
-        </button>
-      </nav>
+      <TabBar
+        activeTab={activeTab}
+        mapVisible={mobileShowMap}
+        onSelectTab={(tab) => switchTab(tab, false)}
+        onToggleMap={() => {
+          playCue('tap');
+          setMobileShowMap((v) => !v);
+        }}
+      />
     </div>
   );
 }
@@ -1459,7 +1429,7 @@ export default function App() {
   };
 
   return (
-    <div id="top" className="h-screen w-full flex flex-col overflow-hidden bg-[#090C10]">
+    <div id="top" className="app-shell w-full flex flex-col overflow-hidden bg-[#090C10]">
       {quotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
           <span>

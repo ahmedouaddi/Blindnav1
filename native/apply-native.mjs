@@ -95,6 +95,84 @@ if (!manifest.includes('androidx.core.content.FileProvider')) {
   console.log('added the FileProvider');
 }
 
+// --- the app's own look: icon, splash, name, system bar colours ------------
+
+const resDir = path.join(android, 'app/src/main/res');
+const iconSource = path.join(root, 'public/pwa-512x512.png');
+
+// One icon for every density. Android scales it, and the launcher does the
+// masking, so there is no adaptive-icon XML to fight with.
+for (const density of ['mipmap-mdpi', 'mipmap-hdpi', 'mipmap-xhdpi', 'mipmap-xxhdpi', 'mipmap-xxxhdpi']) {
+  const dir = path.join(resDir, density);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const name of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) {
+    fs.copyFileSync(iconSource, path.join(dir, name));
+  }
+}
+const adaptive = path.join(resDir, 'mipmap-anydpi-v26');
+if (fs.existsSync(adaptive)) {
+  fs.rmSync(adaptive, { recursive: true, force: true });
+}
+
+// The splash is a layer list, not a picture: the app's own background colour
+// with the icon in the middle. It needs no image tool and it cannot be the
+// wrong colour.
+for (const entry of fs.readdirSync(resDir)) {
+  if (entry.startsWith('drawable')) {
+    const splashPng = path.join(resDir, entry, 'splash.png');
+    if (fs.existsSync(splashPng)) fs.rmSync(splashPng);
+  }
+}
+const drawableDir = path.join(resDir, 'drawable');
+fs.mkdirSync(drawableDir, { recursive: true });
+fs.writeFileSync(
+  path.join(drawableDir, 'splash.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#090C10" />
+        </shape>
+    </item>
+    <item android:gravity="center">
+        <bitmap android:src="@mipmap/ic_launcher" android:gravity="center" />
+    </item>
+</layer-list>
+`
+);
+console.log('icon and splash applied');
+
+// The name the launcher shows, and the colours of the status and navigation
+// bars, which the WebView cannot set.
+const stringsPath = path.join(resDir, 'values/strings.xml');
+if (fs.existsSync(stringsPath)) {
+  let strings = fs.readFileSync(stringsPath, 'utf8');
+  strings = strings.replace(/<string name="app_name">[^<]*<\/string>/, '<string name="app_name">Blind Nav</string>');
+  strings = strings.replace(/<string name="title_activity_main">[^<]*<\/string>/, '<string name="title_activity_main">Blind Nav</string>');
+  fs.writeFileSync(stringsPath, strings);
+  console.log('app name set');
+}
+
+const stylesPath = path.join(resDir, 'values/styles.xml');
+if (fs.existsSync(stylesPath)) {
+  let styles = fs.readFileSync(stylesPath, 'utf8');
+  const extra = [
+    '        <item name="android:statusBarColor">#090C10</item>',
+    '        <item name="android:navigationBarColor">#090C10</item>',
+    '        <item name="android:windowLightStatusBar">false</item>',
+    '        <item name="android:windowLightNavigationBar">false</item>',
+  ].join('\n');
+  if (!styles.includes('android:navigationBarColor')) {
+    // Into AppTheme.NoActionBar, which is the theme the activity runs under.
+    styles = styles.replace(
+      /(<style name="AppTheme\.NoActionBar"[^>]*>)/,
+      `$1\n${extra}`
+    );
+    fs.writeFileSync(stylesPath, styles);
+    console.log('system bar colours set');
+  }
+}
+
 // Version numbers come from version.json, so the manifest the app reads and the
 // APK it installs cannot disagree.
 const gradlePath = path.join(android, 'app/build.gradle');

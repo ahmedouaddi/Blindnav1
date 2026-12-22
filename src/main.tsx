@@ -1,4 +1,6 @@
 import { StrictMode } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
@@ -33,6 +35,34 @@ function reportStartupFailure(detail: string) {
     // Speaking is best effort; the written message is the fallback.
   }
 }
+
+/**
+ * Dress the phone's own chrome to match the app, instead of letting the status
+ * bar and the navigation bar keep the system colours over a dark screen. This is
+ * the plugin's job, not a CSS guess: on Android the WebView cannot colour them.
+ */
+async function dressNativeShell() {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await StatusBar.setOverlaysWebView({ overlay: false });
+    await StatusBar.setStyle({ style: Style.Light });
+    await StatusBar.setBackgroundColor({ color: '#090C10' });
+  } catch {
+    // An older shell without the plugin: the app still works, the bars are just
+    // whatever Android chose.
+  }
+}
+
+void dressNativeShell();
+
+// A long press should not raise the browser's "open in new tab / save image"
+// menu over the app.
+document.addEventListener('contextmenu', (event) => {
+  const target = event.target as HTMLElement | null;
+  if (!target || !['INPUT', 'TEXTAREA'].includes(target.tagName)) {
+    event.preventDefault();
+  }
+});
 
 window.addEventListener('error', (event) => {
   if (document.getElementById('root')?.childElementCount === 0) {
