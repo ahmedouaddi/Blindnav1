@@ -78,6 +78,16 @@ if (missing.length > 0) {
 // The updater hands the APK to Android's installer through a FileProvider.
 // Capacitor's template declares one; make sure it is there, with the authority
 // the plugin asks for.
+// The keyboard must resize the window, not float the tab bar over it.
+if (!manifest.includes('windowSoftInputMode')) {
+  manifest = manifest.replace(
+    'android:name=".MainActivity"',
+    'android:name=".MainActivity"\n            android:windowSoftInputMode="adjustResize"'
+  );
+  fs.writeFileSync(manifestPath, manifest);
+  console.log('keyboard resizes the window');
+}
+
 if (!manifest.includes('androidx.core.content.FileProvider')) {
   const provider = [
     '        <provider',
@@ -157,10 +167,13 @@ const stylesPath = path.join(resDir, 'values/styles.xml');
 if (fs.existsSync(stylesPath)) {
   let styles = fs.readFileSync(stylesPath, 'utf8');
   const extra = [
-    '        <item name="android:statusBarColor">#090C10</item>',
-    '        <item name="android:navigationBarColor">#090C10</item>',
+    '        <item name="android:windowDrawsSystemBarBackgrounds">true</item>',
+    '        <item name="android:statusBarColor">@android:color/transparent</item>',
+    '        <item name="android:navigationBarColor">@android:color/transparent</item>',
     '        <item name="android:windowLightStatusBar">false</item>',
     '        <item name="android:windowLightNavigationBar">false</item>',
+    '        <item name="android:enforceStatusBarContrast">false</item>',
+    '        <item name="android:enforceNavigationBarContrast">false</item>',
   ].join('\n');
   if (!styles.includes('android:navigationBarColor')) {
     // Into AppTheme.NoActionBar, which is the theme the activity runs under.

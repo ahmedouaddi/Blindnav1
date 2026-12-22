@@ -161,12 +161,19 @@ img {
 /* Safe areas: the status bar at the top, the navigation bar at the bottom. */
 .app-shell {
   height: 100dvh;
+  /* The app's own surface runs to every edge, including behind the status bar
+     and the system navigation bar. Only the contents are inset, so there is no
+     strip of system colour and no seam. */
   padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: 0;
 }
 
 .tab-bar {
+  /* The bar's background covers the navigation bar area; the buttons are lifted
+     clear of it by this padding, on gesture navigation and on three button
+     navigation alike. */
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--bg);
   box-shadow: 0 -1px 0 var(--border), 0 -8px 24px rgba(0, 0, 0, 0.35);
 }
 

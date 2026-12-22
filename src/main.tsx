@@ -44,7 +44,7 @@ function reportStartupFailure(detail: string) {
 async function dressNativeShell() {
   if (!Capacitor.isNativePlatform()) return;
   try {
-    await StatusBar.setOverlaysWebView({ overlay: false });
+    await StatusBar.setOverlaysWebView({ overlay: true });
     await StatusBar.setStyle({ style: Style.Light });
     await StatusBar.setBackgroundColor({ color: '#090C10' });
   } catch {
