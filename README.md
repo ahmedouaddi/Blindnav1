@@ -73,7 +73,9 @@ search and the walking directions, which the keyless build cannot do. To make on
 that build:
 
 - a key compiled into an APK can be taken out of it, so a test build is for your own phone,
-  not for publishing;
+  not for publishing, and the workflow deliberately does **not** upload one as a build
+  artifact: in a public repository an artifact can be downloaded by anyone who can read the
+  repository, so a key-bearing build is handed over directly instead;
 - a demo key is limited to about a hundred requests a day per API, shared with anything else
   that uses the same key, and it runs out.
 

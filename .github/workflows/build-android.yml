@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       demo_key:
-        description: "Build with the demo Maps key (test build only, never published)"
+        description: "Test build with the demo Maps key. Never published, and its APK is never uploaded as an artifact."
         type: boolean
         default: false
 
@@ -124,6 +124,19 @@ jobs:
             echo "No signing key, so this is a debug build." >&2
             SOURCE=android/app/build/outputs/apk/debug/app-debug.apk
           fi
+          # A published APK must not contain a Maps key. This is the last line of
+          # defence: if a key ever leaks into a tagged build, the build fails
+          # here instead of publishing it.
+          if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
+            rm -rf /tmp/apkcheck && mkdir -p /tmp/apkcheck
+            unzip -q -o "$SOURCE" 'assets/public/assets/*.js' -d /tmp/apkcheck || true
+            if grep -rq 'AIza' /tmp/apkcheck; then
+              echo "::error::This release APK contains a Google Maps API key. Refusing to publish it."
+              exit 1
+            fi
+            echo "Checked: the release APK contains no Maps key."
+          fi
+
           APK_NAME="BlindNav-${VERSION_NAME}.apk"
           cp "$SOURCE" "$APK_NAME"
           SHA=$(sha256sum "$APK_NAME" | cut -d' ' -f1)
@@ -168,6 +181,11 @@ jobs:
           SIZE: ${{ steps.apk.outputs.SIZE }}
 
       - name: Keep the APK
+        # A test build has the demo key compiled into the APK. In a public
+        # repository an artifact is downloadable by anyone who can read the
+        # repository, so a key-bearing build is never uploaded here: it is handed
+        # over directly instead. Only keyless builds become artifacts.
+        if: ${{ github.event.inputs.demo_key != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: BlindNav-${{ steps.apk.outputs.VERSION_NAME }}
@@ -177,7 +195,9 @@ jobs:
           retention-days: 90
 
       - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        # A tag push never carries the demo-key input, but this refuses anyway:
+        # nothing with a key in it is ever published.
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && github.event.inputs.demo_key != 'true' }}
         uses: softprops/action-gh-release@v2
         with:
           files: |
